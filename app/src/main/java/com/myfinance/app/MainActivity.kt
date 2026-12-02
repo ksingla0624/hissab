@@ -15,6 +15,7 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     private lateinit var wv: WebView
     private var cb: ValueCallback<Array<Uri>>? = null
+    private var goTo: String? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -29,7 +30,18 @@ class MainActivity : Activity() {
                 startActivityForResult(p!!.createIntent(), 1); return true
             }
         }
+        goTo = intent?.getStringExtra("go")
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView?, u: String?) {
+                goTo?.let { v?.evaluateJavascript("try{pull();go('$it')}catch(e){}", null); goTo = null }
+            }
+        }
         wv.loadUrl("file:///android_asset/index.html")
+    }
+
+    override fun onNewIntent(i: Intent?) {
+        super.onNewIntent(i)
+        i?.getStringExtra("go")?.let { wv.evaluateJavascript("try{pull();go('$it')}catch(e){}", null) }
     }
 
     override fun onResume() { super.onResume(); wv.evaluateJavascript("try{pull()}catch(e){}", null) }
@@ -68,6 +80,7 @@ class MainActivity : Activity() {
                     .addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION), 3)
             }
         }
+        @JavascriptInterface fun setAuto(on: Boolean) { getSharedPreferences("p", 0).edit().putBoolean("auto", on).apply() }
         @JavascriptInterface fun takeSms(): String = Sms.take(this@MainActivity)
         @JavascriptInterface fun importOld(days: Int): String {
             val arr = JSONArray(); val since = System.currentTimeMillis() - days * 86400000L

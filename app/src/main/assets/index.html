@@ -31,8 +31,14 @@ nav button.on{color:var(--g);box-shadow:inset 0 3px var(--g)}
 .sm{padding:6px 4px;font-size:13px;line-height:1.7}.sm button{width:auto;display:inline-block;padding:6px 16px;margin:6px 6px 0 0}
 nav{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 nav button{font-size:12px;padding:14px 2px;flex:0 0 19%;min-width:0;white-space:nowrap}
+nav button{flex:1 1 0;min-width:0;font-size:11px;padding:8px 2px 10px;display:flex;flex-direction:column;align-items:center;gap:2px}nav button .i{font-size:20px;line-height:1.1}
+#sn{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 2px;scrollbar-width:none;position:sticky;top:0;background:var(--bg);z-index:5}#sn::-webkit-scrollbar{display:none}
+#sn button{width:auto;flex:0 0 auto;margin:0;padding:7px 14px;border-radius:20px;background:var(--card);color:var(--ink);border:1px solid var(--ln);font-weight:600;font-size:13px}
+#sn button.on{background:var(--g);color:#fff;border-color:var(--g)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chip{width:auto;margin:0;padding:6px 14px;border-radius:18px;background:var(--card);color:var(--ink);border:1px solid var(--ln)}.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+@media(prefers-color-scheme:dark){#sn button.on,.chip.on{color:#06240f}}
 </style></head><body>
-<header style="display:flex;align-items:center;gap:10px"><svg width="30" height="30" viewBox="22 22 64 64"><circle cx="54" cy="54" r="28" fill="#fff"/><path fill="#14532D" d="M42 68h6V58h-6zM51 68h6V50h-6zM60 68h6V42h-6z"/></svg>Hisaab</header><main id="v"></main>
+<header style="display:flex;align-items:center;gap:10px"><svg width="30" height="30" viewBox="22 22 64 64"><circle cx="54" cy="54" r="28" fill="#fff"/><path fill="#14532D" d="M42 68h6V58h-6zM51 68h6V50h-6zM60 68h6V42h-6z"/></svg>Hisaab</header><div id="sn"></div><main id="v"></main>
 <nav id="n"></nav>
 <script>
 const MODES=['Cash','UPI','Debit Card','Credit Card','Net Banking','Cheque'];
@@ -128,10 +134,11 @@ function set(){return `<div class="card"><h3>Back up to Google Drive</h3>
 <div class="m">Pick "Save to Drive" in the share sheet. Your data is also auto-backed up by Android to your Google account.</div></div>
 <div class="card"><h3>Restore</h3><input type="file" accept=".json,application/json" onchange="restore(this)">
 <div class="m">Choose a hissab-backup.json file (from Drive or Downloads).</div></div>
+<div class="card"><h3>Auto-approval</h3><button onclick="toggleAuto()">${D.auto?'✔ Auto-approve is ON':'Auto-approve is OFF'}</button><div class="m">ON: bank SMS whose account matches (last 4 digits saved in Accounts) are added automatically the next time Hisaab opens, tagged ⚡. Others wait in the Inbox. OFF: each notification has Approve and Edit buttons.</div></div>
 <div class="card"><h3>Auto-save to Google Drive</h3><button onclick="Android.pickBackup()">Choose Drive file for auto-backup</button><div class="m">${window.Android&&Android.status?Android.status():''}</div><div class="m">Pick Drive → My Drive → Save once. After that every change is written to that file automatically. A second copy is also kept inside the app.</div></div>
 <div class="card"><h3>Reset from now</h3><button class="s" style="color:var(--db);border-color:var(--db)" onclick="resetNow()">Backup &amp; start fresh</button><div class="m">Saves a backup, clears all entries, and sets today's balances as opening balances. Loans and due payments are kept.</div></div>
 <div class="card"><h3>Save backup to Downloads</h3><button class="s" onclick="dl(JSON.stringify(D),'hissab-backup.json','application/json')">Download JSON backup</button></div>
-<div class="card"><h3>Arrange tabs</h3>${ord().map((k,i)=>`<div class="t"><span>${tabs[k]}</span><span><button class="x" style="color:var(--g)" onclick="mv(${i},-1)">▲ Up</button><button class="x" style="color:var(--g)" onclick="mv(${i},1)">▼ Down</button></span></div>`).join('')}<div class="m">Order is saved with your data.</div></div>`}
+`}
 function restore(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.txns)throw 0;if(confirm('Replace current data with this backup?')){D=d;save();render()}}catch(e){alert('Not a valid backup file')}};r.readAsText(f)}
 let E=null,U=null;const esc=s=>(s||'').replace(/"/g,'&quot;');
 function editTxn(id){E=id;tab='home';render();scrollTo(0,0)}
@@ -165,14 +172,14 @@ try{Android.persist(JSON.stringify(D))}catch(e){}
 const h=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],fd=d=>d.slice(8)+' '+MN[+d.slice(5,7)-1]+' '+d.slice(2,4),cut=(t,n)=>t.length>n?t.slice(0,n-1)+'…':t,an=id=>(D.accounts.find(a=>a.id==id)||{}).name||'—';
 let X=null,AE=null,AX=null,AD=today();
-function txn(){const L=filt(),ci=L.filter(t=>t.type=='credit').reduce((s,t)=>s+ +t.amt,0),co=L.filter(t=>t.type=='debit').reduce((s,t)=>s+ +t.amt,0);
+function txn(){const L=filt().concat(vrows()).sort((a,b)=>b.date.localeCompare(a.date)),ci=L.filter(t=>!t.virt&&t.type=='credit').reduce((s,t)=>s+ +t.amt,0),co=L.filter(t=>!t.virt&&t.type=='debit').reduce((s,t)=>s+ +t.amt,0);
 return `<div class="card"><h3>Search entries</h3><div class="row"><input type="date" value="${F.from}" onchange="F.from=this.value;render()"><input type="date" value="${F.to}" onchange="F.to=this.value;render()"></div>
 <input placeholder="Search description, person, mode" value="${h(F.q)}" onchange="F.q=this.value;render()"><button class="s" onclick="F={from:'',to:'',q:''};render()">Clear</button></div>
 <div class="card"><div class="m" style="margin-bottom:6px">${L.length} entries · <span class="cr">in ${inr(ci)}</span> · <span class="db">out ${inr(co)}</span></div>
 <table class="tb"><tr><th>Date</th><th>Description</th><th>Category</th><th class="a">Amount</th></tr>
-${L.map(t=>`<tr class="r ${X==t.id?'sel':''}" onclick="X=X==${t.id}?null:${t.id};render()"><td>${fd(t.date)}</td><td>${h(cut(t.note||'—',16))}</td><td class="m">${h(cut(t.cat||'—',9))}</td><td class="a ${t.type=='credit'?'cr':'db'}">${t.type=='credit'?'+':'-'}${inr(t.amt)}</td></tr>`+
+${L.map(t=>`<tr class="r ${X==t.id?'sel':''}" onclick="X=X=='${t.id}'?null:'${t.id}';render()"><td>${fd(t.date)}</td><td>${t.auto?'⚡ ':''}${t.sp?'⇄ ':''}${h(cut(t.note||'—',16))}</td><td class="m">${h(cut(t.cat||'—',9))}</td><td class="a ${t.type=='credit'?'cr':'db'}">${t.type=='credit'?'+':'-'}${inr(t.amt)}</td></tr>`+
 (X==t.id?`<tr><td colspan="4"><div class="sm"><b>${h(t.note||'(no description)')}</b><br>${t.type=='credit'?'Credit (money in)':'Debit (money out)'} · ${inr(t.amt)}<br>Date: ${t.date}<br>Category: ${h(t.cat||'—')}<br>${t.type=='credit'?'Received from':'Paid to'}: ${h(t.who||'—')}<br>Mode: ${h(t.mode)} · Account: ${h(an(t.acc))}<br>
-<button onclick="X=null;editTxn(${t.id})">Edit</button><button class="s" onclick="X=null;delTxn(${t.id})">Delete</button></div></td></tr>`:'')).join('')||'<tr><td colspan="4" class="m">No entries found.</td></tr>'}</table></div>`}
+${t.virt?`<button onclick="X=null;SP=${t.sp};go('spl')">Open split</button>`:`<button onclick="X=null;editTxn(${t.id})">Edit</button><button class="s" onclick="X=null;delTxn(${t.id})">Delete</button>`}</div></td></tr>`:'')).join('')||'<tr><td colspan="4" class="m">No entries found.</td></tr>'}</table></div>`}
 function acst(a){const L=D.txns.filter(t=>t.acc==a.id&&t.date<=AD),i=L.filter(t=>t.type=='credit').reduce((s,t)=>s+ +t.amt,0),o=L.filter(t=>t.type=='debit').reduce((s,t)=>s+ +t.amt,0);return{i,o,n:L.length,b:+a.open+i-o}}
 function acc(){const e=D.accounts.find(a=>a.id==AE)||{};
 return `<div class="card"><h3>Check balance</h3><div class="m">Balance as of date</div><input type="date" value="${AD}" onchange="AD=this.value||today();render()">
@@ -189,7 +196,7 @@ function ord(){const o=(D.tabOrder||[]).filter(k=>tabs[k]);Object.keys(tabs).for
 function mv(i,d){const o=ord(),j=i+d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];D.tabOrder=o;save();render()}
 const hsh=x=>{let k=0;for(const c of x)k=(k*31+c.charCodeAt(0))|0;return 'h'+k};
 const MM={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
-const CK=[[/swiggy|zomato|food|restaurant|cafe|bhog|kitchen|dhaba|sweet|bakery|pizza|burger|biryani|hotel|bigbasket|blinkit|zepto|grocer|dmart|kirana|milk|dairy/i,'Food'],[/uber|ola|rapido|metro|fuel|petrol|diesel|irctc|redbus|fastag|parking|railway|airlines|indigo|flight/i,'Transport'],[/amazon|flipkart|myntra|ajio|meesho|nykaa|mart|store|mall|retail|shop/i,'Shopping'],[/electric|bses|power|gas|recharge|airtel|jio|vodafone|vi\b|broadband|insurance|lic\b|bill|water|dth|tatasky|postpaid/i,'Bills'],[/pharma|hospital|clinic|medical|lab|apollo|medplus|1mg|netmeds|doctor/i,'Health'],[/school|college|fees|tuition|course|university|udemy/i,'Education'],[/netflix|movie|bookmyshow|spotify|hotstar|prime|pvr|inox|game/i,'Entertainment'],[/\brent\b/i,'Rent'],[/emi|loan|nach|ecs|hissab|bajaj/i,'EMI / Loan'],[/salary|payroll/i,'Salary'],[/interest|int\.pd|int pd/i,'Interest'],[/refund|reversal|reversed|cashback/i,'Refund']];
+const CK=[[/swiggy|zomato|food|restaurant|cafe|bhog|kitchen|dhaba|sweet|bakery|pizza|burger|biryani|hotel|bigbasket|blinkit|zepto|grocer|dmart|kirana|milk|dairy/i,'Food'],[/uber|ola|rapido|metro|fuel|petrol|diesel|irctc|redbus|fastag|parking|railway|airlines|indigo|flight/i,'Transport'],[/amazon|flipkart|myntra|ajio|meesho|nykaa|mart|store|mall|retail|shop/i,'Shopping'],[/electric|bses|power|gas|recharge|airtel|jio|vodafone|vi\b|broadband|insurance|lic\b|bill|water|dth|tatasky|postpaid/i,'Bills'],[/pharma|hospital|clinic|medical|lab|apollo|medplus|1mg|netmeds|doctor/i,'Health'],[/school|college|fees|tuition|course|university|udemy/i,'Education'],[/netflix|movie|bookmyshow|spotify|hotstar|prime|pvr|inox|game/i,'Entertainment'],[/\brent\b/i,'Rent'],[/emi|loan|nach|ecs|finance|bajaj/i,'EMI / Loan'],[/salary|payroll/i,'Salary'],[/interest|int\.pd|int pd/i,'Interest'],[/refund|reversal|reversed|cashback/i,'Refund']];
 const CRW=/\b(credited|deposited|received|refunded|reversed)\b|(?<=[\d.,]\s?)\bcr\b/i,DRW=/\b(debited|withdrawn|withdrew|spent|paid|purchased|sent|transferred|deducted|charged)\b|(?<=[\d.,]\s?)\bdr\b/i,WKW=/\b(?!x)\b/;
 const PROMO=/\b(offers?|up ?to|win|discount|coupons?|vouchers?|rewards?|t&cs?|tncs?|apply|avail|spend|get|exclusive|hurry|congrats|limited period|valid (?:till|until)|shop now|book now|no cost emi|pre-?approved|click|download|refer|earn|lucky)\b|%\s?off|\boff\b|https?:|www\.|bit\.ly/i;
 function senderOk(x){x=String(x||'').trim();if(!x)return true;if(/^\+?\d[\d\s-]*$/.test(x))return false;if(/-p$/i.test(x))return false;return true}
@@ -219,10 +226,14 @@ if(!l4&&!ref&&!/\bupi\b/i.test(t))return null;
 if(PROMO.test(t)&&!(l4&&(/\b(avl|available|bal|balance)\b/i.test(t)||ref)))return null;
 const ac=D.accounts.find(x=>x.last4&&l4&&String(x.last4).endsWith(l4));
 return{type,amt,date,l4,ref,who,mode,note,cat,acc:(ac||D.accounts[0]).id,matched:!!ac}}
-function ingest(arr){D.pend=D.pend||[];D.seen=D.seen||[];let n=0;
-arr.forEach(m=>{if(!senderOk(m.s))return;const p=parseSms(m.b);if(!p)return;const k=p.ref||hsh(m.b);if(D.seen.includes(k)||D.pend.some(x=>x.key==k))return;D.pend.push({id:uid(),key:k,sender:m.s,raw:m.b,...p});n++});
-if(n){save();render()}return n}
-function pull(){try{if(window.Android&&Android.takeSms)ingest(JSON.parse(Android.takeSms()||'[]'))}catch(e){}}
+function ingest(arr,live){D.pend=D.pend||[];D.seen=D.seen||[];let n=0,au=0;
+arr.forEach(m=>{if(!senderOk(m.s))return;const p=parseSms(m.b);if(!p)return;const k=p.ref||hsh(m.b);if(D.seen.includes(k)||D.pend.some(x=>x.key==k))return;
+if(live&&p.matched&&(m.st=='ok'||D.auto)){D.txns.push({id:uid(),type:p.type,amt:p.amt,date:p.date,mode:p.mode,acc:p.acc,note:p.note,who:p.who,cat:p.cat,ref:k,auto:m.st=='ok'?0:1});D.seen.push(k);au++;return}
+D.pend.push({id:uid(),key:k,sender:m.s,raw:m.b,...p});n++});
+if(n||au){save();render()}if(au)toast(au+' bank SMS added'+(D.auto?' automatically':''));return n}
+function pull(){try{if(window.Android&&Android.takeSms){try{Android.setAuto(!!D.auto)}catch(e){}ingest(JSON.parse(Android.takeSms()||'[]'),true)}}catch(e){}}
+function toast(m){const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:var(--g);color:var(--bg);padding:10px 16px;border-radius:20px;z-index:9;font-size:13px;font-weight:600';document.body.appendChild(d);setTimeout(()=>d.remove(),3500)}
+function toggleAuto(){D.auto=!D.auto;save();try{Android.setAuto(D.auto)}catch(e){}render()}
 function impOld(){try{const n=ingest(JSON.parse(Android.importOld(30)||'[]'));alert(n?n+' transactions found. Review them below.':'No new bank SMS found (check SMS permission).')}catch(e){alert('Could not read SMS. Allow SMS permission in app settings.')}}
 function pbanner(){const n=(D.pend||[]).length;return n?`<div class="card" onclick="go('sms')" style="border-color:var(--g);cursor:pointer"><b>${n} bank SMS waiting for approval ›</b></div>`:''}
 function sms(){D.pend=D.pend||[];
@@ -232,13 +243,74 @@ D.pend.map((p,i)=>`<div class="card"><div class="row"><select id="pt${i}"><optio
 <input id="pn${i}" placeholder="Description (required)" value="${h(p.note)}"><input id="pw${i}" placeholder="Person / merchant" value="${h(p.who)}">
 <div class="row"><select id="pc${i}">${D.cats.map(c=>`<option ${c==p.cat?'selected':''}>${h(c)}</option>`).join('')}</select><select id="pk${i}">${D.accounts.map(a=>`<option value="${a.id}" ${a.id==p.acc?'selected':''}>${h(a.name)}</option>`).join('')}</select></div>
 ${p.l4&&!p.matched?`<div class="m">A/c ending ${h(p.l4)} not matched. Add last 4 digits to an account in the Accounts tab.</div>`:''}
+${D.friends&&D.friends.length?`<details><summary class="m">Also record in Split</summary><div class="m">Split equally with you and:</div><div class="chips">${D.friends.map(f=>`<label class="chip"><input type="checkbox" class="pf${i}" value="${h(f)}" style="width:auto;margin:0 6px 0 0">${h(f)}</label>`).join('')}</div></details>`:'<div class="m">Tip: add friends in the Split tab to split bank entries.</div>'}
 <details><summary class="m">Original SMS</summary><div class="m">${h(p.raw)}</div></details>
 <div class="row"><button onclick="okP(${i})">Approve</button><button class="s" onclick="noP(${i})">Reject</button></div></div>`).join('')||'<div class="card m">No SMS waiting for approval.</div>'}
 function rejAll(){if(!D.pend.length||!confirm('Reject all '+D.pend.length+' waiting messages?'))return;D.pend.forEach(p=>D.seen.push(p.key));D.pend=[];save();render()}
 function okP(i){const p=D.pend[i],g=x=>$('#'+x+i).value,a=+g('pa');if(!a)return alert('Enter amount');if(!g('pn').trim())return alert('Description is required');
 D.txns.push({id:uid(),type:g('pt'),amt:a,date:g('pd'),mode:g('pm'),acc:g('pk'),note:g('pn').trim(),who:g('pw'),cat:g('pc'),ref:p.key});D.seen.push(p.key);D.pend.splice(i,1);save();render()}
-function noP(i){if(!confirm('Reject this SMS? It will not be added.'))return;D.seen.push(D.pend[i].key);D.pend.splice(i,1);save();render()}
+function noP(i){if(!confirm('Reject this SMS? It will not be added.'))return;D.seen=D.seen||[];D.seen.push(D.pend[i].key);D.pend.splice(i,1);save();render()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
 pull();
+/* ---------- grouped navigation ---------- */
+const GR=[{k:'money',n:'Money',i:'💰',s:['home','txn','sms','acc']},{k:'loans',n:'Loans',i:'🏦',s:['loan','due']},{k:'split',n:'Split',i:'🤝',s:['spl']},{k:'rep',n:'Reports',i:'📊',s:['rep','set']}];
+const SN={home:'Home',txn:'Entries',sms:'Inbox',acc:'Accounts',loan:'Loans',due:'Due payments',spl:'Split',rep:'Reports',set:'Sync & Settings'},GL={};
+function render(){const g=GR.find(x=>x.s.includes(tab))||GR[0],np=(D.pend||[]).length;GL[g.k]=tab;
+$('#n').innerHTML=GR.map(x=>`<button class="${x==g?'on':''}" onclick="go('${GL[x.k]||x.s[0]}')"><span class="i">${x.i}</span>${x.n}${x.k=='money'&&np?' ('+np+')':''}</button>`).join('');
+$('#sn').innerHTML=g.s.length>1?g.s.map(t=>`<button class="${t==tab?'on':''}" onclick="go('${t}')">${SN[t]}${t=='sms'&&np?' ('+np+')':''}</button>`).join(''):'';
+const b=document.querySelector('#sn .on');if(b)b.scrollIntoView({inline:'center',block:'nearest'});
+$('#v').innerHTML=({home,sms,txn,acc,due,loan,spl,rep,set})[tab]()}
+/* ---------- edit/delete aware of splits ---------- */
+function editTxn(id){const t=D.txns.find(x=>x.id==id);if(t&&(t.sp||t.setl))return alert('Split and settlement entries are managed from the Split page. Delete and re-add to change them.');E=id;tab='home';render();scrollTo(0,0)}
+function delTxn(id){const t=D.txns.find(x=>x.id==id);if(!t)return;if(!confirm(t.sp?'This entry is part of a split. Deleting it removes the whole split. Continue?':'Delete this entry?'))return;
+D.txns=D.txns.filter(x=>x.id!=id);if(t.sp)D.splits=(D.splits||[]).filter(s=>s.id!=t.sp);if(t.setl)D.setl=(D.setl||[]).filter(s=>s.id!=t.setl);save();render()}
+/* ---------- Split (shared expenses) ---------- */
+let SP=null;const SF0=()=>({open:false,title:'',amt:'',date:today(),paid:'Me',sel:['Me'],type:'eq',cust:{},acc:null,mode:'UPI',cat:'Other'});let SF=SF0();
+function sbal(){const b={};(D.friends||[]).forEach(f=>b[f]=0);(D.splits||[]).forEach(s=>{if(s.paid=='Me'){for(const f in s.parts)if(f!='Me')b[f]=(b[f]||0)+s.parts[f]}else if(s.parts.Me)b[s.paid]=(b[s.paid]||0)-s.parts.Me});(D.setl||[]).forEach(x=>{b[x.f]=(b[x.f]||0)+(x.dir=='in'?-x.amt:x.amt)});return b}
+function vrows(){return (D.splits||[]).filter(s=>s.paid!='Me'&&s.parts.Me&&(!F.from||s.date>=F.from)&&(!F.to||s.date<=F.to)&&(!F.q||(s.title+s.paid).toLowerCase().includes(F.q.toLowerCase()))).map(s=>({id:'v'+s.id,type:'debit',amt:s.parts.Me,date:s.date,note:s.title,cat:s.cat,who:s.paid+' (split, your share)',mode:'Split',acc:'',virt:1,sp:s.id}))}
+function spl(){D.friends=D.friends||[];D.splits=D.splits||[];D.setl=D.setl||[];const b=sbal(),v=Object.values(b),ow=v.filter(x=>x>.005).reduce((a,x)=>a+x,0),oe=-v.filter(x=>x<-.005).reduce((a,x)=>a+x,0);
+return `<div class="card"><div class="row"><div><span class="m">You are owed</span><div class="big cr">${inr(ow)}</div></div><div><span class="m">You owe</span><div class="big db">${inr(oe)}</div></div></div></div>
+<div class="card"><h3>Friends</h3>${D.friends.map((f,i)=>{const x=b[f]||0;return `<div class="t"><span>${h(f)}<br><span class="m ${x>.005?'cr':x<-.005?'db':''}">${x>.005?'owes you '+inr(x):x<-.005?'you owe '+inr(-x):'settled up'}</span></span>${Math.abs(x)>.005?`<button class="s" style="width:auto;padding:6px 14px" onclick="settle(${i})">Settle</button>`:''}</div>`}).join('')||'<div class="m">No friends yet. Add one to start splitting.</div>'}
+<button class="s" onclick="addFr()">+ Add friend</button></div>${stpanel()}`+sform()+slist()+hist()}
+function sform(){if(!SF.open)return '<button onclick="SF.open=true;render()">+ Add shared expense</button>';
+const ppl=['Me',...D.friends],sel=SF.sel,tot=+SF.amt||0,eq=sel.length?tot/sel.length:0;
+return `<div class="card"><h3>New shared expense</h3><input id="st" placeholder="Description (required)" value="${h(SF.title)}"><div class="row"><input id="sa2" type="number" placeholder="Total amount" value="${SF.amt}" oninput="SF.amt=this.value"><input id="sd" type="date" value="${SF.date}"></div>
+<div class="m">Paid by</div><select id="sp" onchange="ssync();render()">${ppl.map(p=>`<option value="${h(p)}" ${p==SF.paid?'selected':''}>${p=='Me'?'Me (you)':h(p)}</option>`).join('')}</select>
+<div class="m">Split between</div><div class="chips">${ppl.map((p,i)=>`<button class="chip ${sel.includes(p)?'on':''}" onclick="tg(${i})">${h(p)}</button>`).join('')}</div>
+<div class="row"><button class="${SF.type=='eq'?'':'s'}" onclick="sty('eq')">Equally</button><button class="${SF.type=='cu'?'':'s'}" onclick="sty('cu')">Custom amounts</button></div>
+${sel.map(p=>`<div class="t"><span>${h(p)}</span>${SF.type=='cu'?`<input style="width:120px" type="number" class="cu" data-p="${h(p)}" value="${SF.cust[p]??''}" placeholder="0">`:`<b>${inr(eq)}</b>`}</div>`).join('')}
+<select id="scat">${D.cats.map(c=>`<option ${c==SF.cat?'selected':''}>${h(c)}</option>`).join('')}</select>
+${SF.paid=='Me'?`<div class="row"><select id="sac">${D.accounts.map(a=>`<option value="${a.id}" ${a.id==SF.acc?'selected':''}>${h(a.name)}</option>`).join('')}</select><select id="smd">${MODES.map(x=>`<option ${x==SF.mode?'selected':''}>${x}</option>`).join('')}</select></div><div class="m">The full amount is recorded as one debit in Entries.</div>`:'<div class="m">Shown in Entries as your share. No money leaves your account.</div>'}
+<button onclick="saveSplit()">Save split</button><button class="s" onclick="SF=SF0();render()">Cancel</button></div>`}
+function ssync(){if(!$('#st'))return;SF.title=$('#st').value;SF.amt=$('#sa2').value;SF.date=$('#sd').value;SF.paid=$('#sp').value;SF.cat=$('#scat').value;if($('#sac')){SF.acc=$('#sac').value;SF.mode=$('#smd').value}document.querySelectorAll('.cu').forEach(i=>SF.cust[i.dataset.p]=i.value)}
+function tg(i){ssync();const p=['Me',...D.friends][i];SF.sel=SF.sel.includes(p)?SF.sel.filter(x=>x!=p):[...SF.sel,p];render()}
+function sty(t){ssync();SF.type=t;render()}
+function addFr(){const n=(prompt('Friend name')||'').trim();if(!n||n=='Me'||D.friends.includes(n))return;ssync();D.friends.push(n);save();render()}
+function saveSplit(){ssync();const tot=+SF.amt,r2=x=>Math.round(x*100)/100;if(!SF.title.trim())return alert('Description is required');if(!tot)return alert('Enter the total amount');if(SF.sel.length<2)return alert('Choose at least two people.');
+if(SF.paid!='Me'&&!SF.sel.includes('Me'))return alert('You must be part of the split when a friend paid.');const parts={};
+if(SF.type=='eq'){const e=r2(tot/SF.sel.length);SF.sel.forEach(p=>parts[p]=e);parts[SF.sel[0]]=r2(parts[SF.sel[0]]+tot-e*SF.sel.length)}
+else{SF.sel.forEach(p=>parts[p]=+SF.cust[p]||0);const sum=r2(Object.values(parts).reduce((a,x)=>a+x,0));if(Math.abs(sum-tot)>.01)return alert('Custom amounts add up to '+inr(sum)+' but the total is '+inr(tot))}
+const id=uid(),o={id,title:SF.title.trim(),amt:tot,date:SF.date,paid:SF.paid,parts,cat:SF.cat};
+if(SF.paid=='Me'){const tid=uid();D.txns.push({id:tid,type:'debit',amt:tot,date:SF.date,mode:SF.mode,acc:SF.acc||D.accounts[0].id,note:o.title,who:'Split with '+SF.sel.filter(p=>p!='Me').join(', '),cat:SF.cat,sp:id});o.tid=tid}
+D.splits.push(o);SF=SF0();save();render()}
+function slist(){return D.splits.length?`<div class="card"><h3>Shared expenses</h3>`+[...D.splits].sort((a,b)=>b.date.localeCompare(a.date)).map(s=>`<div class="t" ${s.id==SP?'style="background:var(--bg)"':''}><span><b>${h(s.title)}</b><br><span class="m">${s.date} · ${s.paid=='Me'?'you paid':h(s.paid)+' paid'}<br>${Object.entries(s.parts).map(([p,x])=>h(p)+' '+inr(x)).join(' · ')}</span></span><span><b>${inr(s.amt)}</b><button class="x" onclick="delSplit(${s.id})">✕</button></span></div>`).join('')+'</div>':''}
+function delSplit(id){if(!confirm('Delete this shared expense (and its entry)?'))return;const s=D.splits.find(x=>x.id==id);D.txns=D.txns.filter(t=>t.id!=(s&&s.tid));D.splits=D.splits.filter(x=>x.id!=id);save();render()}
+function settle(i){const f=D.friends[i],x=sbal()[f]||0;if(Math.abs(x)<.01)return;const v=+prompt((x>0?f+' pays you':'You pay '+f)+' (amount)',Math.abs(x).toFixed(2));if(!v||v<=0)return;
+const id=uid(),tid=uid(),dir=x>0?'in':'out';D.setl.push({id,f,amt:v,dir,date:today(),tid});D.txns.push({id:tid,type:x>0?'credit':'debit',amt:v,date:today(),mode:'UPI',acc:$('#fa')?$('#fa').value:D.accounts[0].id,note:'Settlement with '+f,who:f,cat:'Other',setl:id});save();render()}
+let ST=null;
+function stpanel(){if(!ST)return'';const f=D.friends[ST.i],x=sbal()[f]||0;
+return `<div class="card"><h3>Settle with ${h(f)}</h3><div class="m">${x>0?h(f)+' pays you':'You pay '+h(f)}</div><input id="sta" type="number" value="${ST.amt}"><div class="m">Record this payment in a bank account? (optional)</div><select id="stc"><option value="none">No, just mark as settled</option>${D.accounts.map(a=>`<option value="${a.id}">${h(a.name)}</option>`).join('')}</select><button onclick="doSettle()">Confirm settlement</button><button class="s" onclick="ST=null;render()">Cancel</button></div>`}
+function settle(i){const f=D.friends[i],x=sbal()[f]||0;if(Math.abs(x)<.01)return;ST={i,amt:Math.abs(x).toFixed(2)};render();scrollTo(0,0)}
+function doSettle(){const f=D.friends[ST.i],x=sbal()[f]||0,v=+$('#sta').value,ac=$('#stc').value;if(!v||v<=0)return alert('Enter amount');const id=uid(),o={id,f,amt:v,dir:x>0?'in':'out',date:today()};
+if(ac!='none'){const tid=uid();o.tid=tid;D.txns.push({id:tid,type:x>0?'credit':'debit',amt:v,date:today(),mode:'UPI',acc:ac,note:'Settlement with '+f,who:f,cat:'Other',setl:id})}
+D.setl.push(o);ST=null;save();render()}
+function hist(){return (D.setl||[]).length?`<div class="card"><h3>Settlements</h3>${[...D.setl].reverse().map(x=>`<div class="t"><span>${h(x.f)}<br><span class="m">${x.date} · ${x.dir=='in'?'paid you':'you paid'}${x.tid?' · in account':''}</span></span><span><b>${inr(x.amt)}</b><button class="x" onclick="delSetl(${x.id})">✕</button></span></div>`).join('')}</div>`:''}
+function delSetl(id){const x=D.setl.find(y=>y.id==id);if(!x||!confirm('Delete this settlement? The balance will change back.'))return;D.txns=D.txns.filter(t=>t.id!=x.tid);D.setl=D.setl.filter(y=>y.id!=id);save();render()}
+function okP(i){const p=D.pend[i],g=x=>$('#'+x+i).value,a=+g('pa');if(!a)return alert('Enter amount');if(!g('pn').trim())return alert('Description is required');
+const fr=[...document.querySelectorAll('.pf'+i+':checked')].map(c=>c.value);if(fr.length&&g('pt')!='debit')return alert('Only debit entries can be split.');
+const tid=uid(),t={id:tid,type:g('pt'),amt:a,date:g('pd'),mode:g('pm'),acc:g('pk'),note:g('pn').trim(),who:g('pw'),cat:g('pc'),ref:p.key};
+if(fr.length){D.splits=D.splits||[];const e=Math.round(a/(fr.length+1)*100)/100,parts={Me:Math.round((a-e*fr.length)*100)/100},sid=uid();fr.forEach(x=>parts[x]=e);D.splits.push({id:sid,title:t.note,amt:a,date:t.date,paid:'Me',parts,cat:t.cat,tid});t.sp=sid}
+D.seen=D.seen||[];D.txns.push(t);D.seen.push(p.key);D.pend.splice(i,1);save();render()}
+try{Android.setAuto(!!D.auto)}catch(e){}
 render();
 </script></body></html>

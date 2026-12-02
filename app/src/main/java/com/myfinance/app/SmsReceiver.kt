@@ -32,16 +32,50 @@ object Sms {
         if (PROMO.containsMatchIn(t) && !(l4 && (BAL.containsMatchIn(t) || ref))) return false
         return true
     }
-    fun add(c: Context, s: String, b: String, t: Long) {
-        val sp = c.getSharedPreferences("p", 0)
+    fun add(c: Context, s: String, b: String, st: String): Int {
+        val sp = c.getSharedPreferences("p", 0); val id = (System.currentTimeMillis() and 0x3fffffff).toInt()
         val a = JSONArray(sp.getString("pend", "[]"))
-        a.put(JSONObject().put("s", s).put("b", b).put("t", t))
-        sp.edit().putString("pend", a.toString()).apply()
+        a.put(JSONObject().put("id", id).put("s", s).put("b", b).put("t", System.currentTimeMillis()).put("st", st))
+        sp.edit().putString("pend", a.toString()).apply(); return id
+    }
+    fun mark(c: Context, id: Int, st: String): Boolean {
+        val sp = c.getSharedPreferences("p", 0); val a = JSONArray(sp.getString("pend", "[]")); var hit = false
+        for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.optInt("id") == id) { o.put("st", st); hit = true } }
+        if (hit) sp.edit().putString("pend", a.toString()).apply(); return hit
     }
     fun take(c: Context): String {
         val sp = c.getSharedPreferences("p", 0)
         val v = sp.getString("pend", "[]") ?: "[]"
         sp.edit().putString("pend", "[]").apply(); return v
+    }
+    fun auto(c: Context) = c.getSharedPreferences("p", 0).getBoolean("auto", false)
+    fun brief(b: String): String {
+        val t = b.replace(WS, " ").trim()
+        val amt = AMT.find(t)?.groupValues?.get(1) ?: ""
+        val ci = CR.find(t)?.range?.first ?: -1; val di = DR.find(t)?.range?.first ?: -1
+        return "\u20B9$amt " + (if (ci >= 0 && (di < 0 || ci < di)) "credited" else "debited")
+    }
+}
+
+object Notif {
+    fun show(c: Context, id: Int, brief: String, auto: Boolean, note: String? = null) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("sms", "Bank SMS", NotificationManager.IMPORTANCE_HIGH))
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val edit = PendingIntent.getActivity(c, id + 1, Intent(c, MainActivity::class.java).putExtra("go", if (auto) "txn" else "sms")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
+        val b = Notification.Builder(c, "sms").setSmallIcon(R.drawable.ic_notif).setContentIntent(edit).setAutoCancel(true)
+        if (note != null) { b.setContentTitle(brief).setContentText(note).setTimeoutAfter(8000) }
+        else if (auto) {
+            b.setContentTitle("\u26A1 Auto-added: $brief").setContentText("Shows in Hisaab when you open it. Tap Edit to review.")
+            b.addAction(Notification.Action.Builder(0, "Edit", edit).build())
+        } else {
+            val ok = PendingIntent.getBroadcast(c, id + 2, Intent(c, SmsAction::class.java).putExtra("id", id).putExtra("brief", brief), flags)
+            b.setContentTitle("Bank transaction: $brief").setContentText("Approve now, or edit before adding.")
+            b.addAction(Notification.Action.Builder(0, "Approve", ok).build())
+            b.addAction(Notification.Action.Builder(0, "Edit", edit).build())
+        }
+        nm.notify(id, b.build())
     }
 }
 
@@ -50,13 +84,17 @@ class SmsReceiver : BroadcastReceiver() {
         val m = Telephony.Sms.Intents.getMessagesFromIntent(i) ?: return
         if (m.isEmpty()) return
         val body = m.joinToString("") { it.messageBody ?: "" }
-        if (!Sms.accept(m[0].originatingAddress, body)) return
-        Sms.add(c, m[0].originatingAddress ?: "", body, System.currentTimeMillis())
-        val nm = c.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("sms", "Bank SMS", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(c, 1, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(System.nanoTime().toInt(), Notification.Builder(c, "sms").setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("Bank transaction detected").setContentText("Tap to review and approve in Hisaab")
-            .setContentIntent(open).setAutoCancel(true).build())
+        val from = m[0].originatingAddress
+        if (!Sms.accept(from, body)) return
+        val id = Sms.add(c, from ?: "", body, "new")
+        Notif.show(c, id, Sms.brief(body), Sms.auto(c))
+    }
+}
+
+class SmsAction : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val id = i.getIntExtra("id", 0); val brief = i.getStringExtra("brief") ?: ""
+        val ok = Sms.mark(c, id, "ok")
+        Notif.show(c, id, brief, false, if (ok) "\u2714 Approved. Added to your entries when you open Hisaab." else "Already in your Inbox. Open Hisaab to approve.")
     }
 }
